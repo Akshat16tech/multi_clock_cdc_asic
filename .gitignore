@@ -1,0 +1,14 @@
+# Simulation files
+*.vcd
+*.out
+sim
+*.log
+
+# Temporary files
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Large files (optional - keep DEF for now)
+# *.def
