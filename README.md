@@ -311,3 +311,4 @@ MIT License - Free for learning and commercial use.
 **⭐ Star this repo if you found it useful!**
 
 **💬 Questions? Open an issue or DM me on LinkedIn.**
+# multi_clock_cdc_asic
