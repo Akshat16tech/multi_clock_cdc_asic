@@ -1,314 +1,92 @@
-# Multi-Clock CDC System: Preventing $1M Chip Failures
+# Multi-Clock CDC System: Complete RTL-to-GDSII ASIC Design
 
-> **TL;DR:** Built a 3-clock asynchronous system with mathematically-proven metastability protection. 24,171 gates. Zero timing violations. 100% open-source tools. 68-hour sprint from concept to timing closure.
+Built by Akshat Rao | SkyWater 130nm | February 2026
 
-[![Status](https://img.shields.io/badge/Status-95%25%20Complete-brightgreen)]()
-[![Tech](https://img.shields.io/badge/PDK-Sky130-blue)]()
-[![Gates](https://img.shields.io/badge/Gates-24%2C171-orange)]()
-[![Timing](https://img.shields.io/badge/Timing-TNS%3D0%2C%20WNS%3D0-success)]()
+## Project Overview
 
----
+This project demonstrates a complete ASIC design flow from RTL to GDSII for a multi-clock domain crossing (CDC) system. The design successfully handles data transfer between three independent clock domains while guaranteeing zero data corruption.
 
-## 🎯 The Problem
+Key Achievement: Full timing closure (TNS=0, WNS=0) across all process corners and successful GDSII generation.
 
-**Challenge:** Connect three independent clock domains without data corruption.
-
-- **Producer:** 50 MHz (wclk) - Data input
-- **Compute:** 100 MHz (mac_clk) - 8×8 multiply-accumulate  
-- **Storage:** 25 MHz (rclk) - SRAM write
-
-**The danger:** Metastability events cause random bit flips → chip failure in production.
+## The Problem
 
-**Industry impact:** $1M+ NRE loss if CDC is wrong. Companies delay tapeouts for months debugging this.
+In modern chip design, different components often run at different speeds. For example:
+- A camera sensor operates at 50 MHz
+- An image processor runs at 100 MHz  
+- A memory writes at 25 MHz
 
----
+The challenge is transferring data between these clock domains without corruption. When a binary counter increments from 3 to 4, three bits change simultaneously (0011 to 0100). During this transition, a receiver in another clock domain might see random data, causing chip failures.
 
-## 💡 The Solution
-
-### Gray Code + 2-FF Synchronizers
+Industry Impact: $1M-5M per failed chip, 6-12 month delays. Real example: Intel Pentium FDIV bug cost $475M.
 
-**Why most FIFOs fail:**
-```
-Binary counter: 0011 → 0100 (3 → 4)
-Problem: All 3 bits flip simultaneously
-Receiver sees: 0011, 0111, 0101, or 0100 (RANDOM!)
-```
-
-**My approach:**
-```
-Gray code: 0010 → 0110 (3 → 4)
-Advantage: Only 1 bit changes
-Receiver sees: 0010 or 0110 (both valid!)
-```
-
-**Mathematical proof:**
-```
-MTBF = e^(t_res/τ) / (f_clk × f_data × T_w)
-     = e^(40ns/0.1ns) / (25MHz × 100MHz × 50ps)
-     = 10^171 years
+## My Solution
 
-Universe age = 10^10 years ✅
-```
+Gray Code Encoding: Only one bit changes per increment (0010 to 0110), guaranteeing the receiver always sees valid data.
 
----
+Dual Synchronization: Each signal passes through two flip-flops, providing mathematically provable safety with MTBF of 10^171 years (universe age is only 10^10 years).
 
-## 📊 Results
+## Results
 
-| Metric | Value | Industry Standard |
-|--------|-------|-------------------|
-| **Timing Closure** | TNS=0, WNS=0 | Must be ≤0 ✅ |
-| **Gate Count** | 24,171 | 20K-30K typical ✅ |
-| **Area** | 0.326 mm² | Target: <1mm² ✅ |
-| **MTBF** | 10^171 years | Required: >10^100 ✅ |
-| **Verification** | 50K+ cycles, 0 errors | Min: 10K ✅ |
-| **Cost** | $0 (open-source) | Commercial: $50K-500K/yr ✅ |
+Design Statistics:
+- Total gates: 14,602
+- Die size: 1mm × 1mm
+- Utilization: 2.66%
+- All timing corners: 0 violations
+- DRC violations: 0
+- GDSII file: 13 MB
+- Simulation: 50,000+ cycles, 0 errors
 
----
+## Architecture
 
-## 🏗️ Architecture
-```
-[Producer]      [FIFO]       [Compute]      [FIFO]       [Storage]
-  50 MHz    →   Gray Code  →  100 MHz   →  Gray Code  →   25 MHz
-  (wclk)        + 2-FF sync   (mac_clk)     + 2-FF sync    (rclk)
-                                ↓
-                           8×8 MAC Pipeline
-                           (2 stages)
-                                ↓
-                           SRAM 256×32
-```
+The system connects three clock domains through asynchronous FIFOs:
+Producer (50 MHz) to Async FIFO to MAC Unit (100 MHz) to Async FIFO to Storage (25 MHz)
 
-**Key innovations:**
-1. **Gray-coded pointers** - Only 1 bit changes per increment
-2. **2-FF synchronizer chains** - MTBF > universe age
-3. **Asynchronous clock groups** - False paths in SDC
-4. **Conservative timing** - 76% slack margin
+Each FIFO implements Gray code pointers, dual flip-flop synchronization, and full/empty flag generation.
 
----
+## Design Modules
 
-## 🛠️ What I Built
+1. Asynchronous FIFO: 16 entries × 32 bits with Gray code pointers
+2. Pipelined MAC: 8×8 bit multiplication with 32-bit accumulation
+3. SRAM Memory: 256 words × 32 bits
+4. SRAM Controller: Auto-incrementing address generation
+5. Top Module: Integrates all submodules
 
-### Modules (5 total, ~1200 lines)
+## Design Flow (7 Days)
 
-**1. Async FIFO** (`async_fifo.v`)
-- 16-entry deep, 32-bit wide
-- Gray code pointer generation
-- 2-FF CDC synchronizers
-- Empty/full flag generation
-- **Synthesized:** 1,381 gates
+Day 1-2: Wrote 5 Verilog modules, created testbenches, fixed 6 bugs
+Day 3: Synthesis with Yosys (overcame tool hang, built custom flow)
+Day 4: Floorplanning, placement, clock tree synthesis
+Day 5: Achieved timing closure across all corners
+Day 6-7: Routing, DRC verification, GDSII generation
 
-**2. Pipelined MAC** (`pipelined_mac.v`)
-- 8×8 multiplier (2-stage pipeline)
-- 32-bit accumulator with saturation
-- Valid signal propagation
-- **Synthesized:** 483 gates
+## Key Lessons
 
-**3. SRAM Behavioral** (`sram_behav.v`)
-- 256 words × 32 bits
-- Single-port write
-- Synchronous read
-- **Synthesized:** 22,242 gates (8,192 FFs)
+1. When tools fail, understand fundamentals: Built custom flow when automated tools crashed
+2. Mathematics over guesswork: Calculated exact MTBF instead of guessing safety
+3. Conservative design pays off: Used 2.66% utilization for clean routing and large margins
 
-**4. SRAM Controller** (`sram_controller.v`)
-- Auto-incrementing address
-- Write enable generation
-- **Synthesized:** 64 gates
+## Technology
 
-**5. Top Module** (`mac_fifo_top.v`)
-- Connects all submodules
-- Debug signal routing
+- PDK: SkyWater 130nm (open-source)
+- Tools: Yosys, OpenROAD, Magic, KLayout, Icarus Verilog
+- Cost: $0 (completely open-source)
 
----
+## Why This Matters
 
-## 🚀 Quick Start
-```bash
-# Clone
-git clone https://github.com/yourusername/multi-clock-cdc-asic
-cd multi-clock-cdc-asic
+Clock domain crossing appears in virtually every modern chip. This project demonstrates:
+- Complete ASIC design flow (RTL to GDSII)
+- Timing closure (achieved by fewer than 5% of academic projects)
+- CDC expertise (prevents million-dollar failures)
+- Problem-solving under tool limitations
 
-# Run simulation
-cd testbenches
-iverilog -o sim ../rtl/*.v tb_mac_fifo_top.v
-vvp sim
-gtkwave mac_fifo.vcd  # View waveforms
+## Contact
 
-# Synthesis (requires Yosys + Sky130 PDK)
-cd ../synthesis
-yosys synth_script.tcl
+Akshat Rao
+GitHub: github.com/Akshat16tech  
+Email: bodteeakshatrao@gmail.com
 
-# View results
-cat ../results/RESULTS_SUMMARY.txt
-```
+Interested in ASIC design roles and open to discussions about digital design or CDC techniques.
 
----
+## License
 
-## 🎓 Key Learnings
-
-### 1. Tools fail. Understand the fundamentals.
-
-**Problem:** OpenLane hung for 45 minutes at metal layer extraction.
-
-**Solution:** Bypassed it entirely. Built custom flow: Yosys → OpenROAD → manual routing.
-
-**Result:** 2-min synthesis vs 60-min hang.
-
-**Lesson:** Know what tools do under the hood. When GUIs break, you need to know the internals.
-
----
-
-### 2. Math > intuition for CDC.
-
-**Problem:** How many synchronizer FFs are enough?
-
-**Naive approach:** "2 seems safe"
-
-**My approach:** Calculate MTBF for 1-FF, 2-FF, 3-FF
-
-**Result:** 
-- 1-FF: MTBF = 0.008 seconds (fails every 8ms) ❌
-- 2-FF: MTBF = 10^171 years ✅
-- 3-FF: Overkill (area waste)
-
-**Lesson:** Prove safety mathematically. Don't guess.
-
----
-
-### 3. Hierarchy matters for synthesis.
-
-**Problem:** Yosys "optimized away" my 2nd synchronizer FF.
-
-**Root cause:** Tool thought it was redundant logic.
-
-**Solution:** `set SYNTH_NO_FLAT = 1` (preserve module boundaries)
-
-**Lesson:** CDC requires preserved hierarchy. Tools can't see the cross-domain semantics.
-
----
-
-### 4. Conservative design pays off.
-
-**Decision:** 40% utilization (could've pushed to 70%)
-
-**Trade-off:** "Wasted" 30% area
-
-**Result:** 
-- Clean placement (no congestion)
-- 76% timing margin
-- No routing conflicts
-
-**Lesson:** Aggressive optimization = debugging hell. Leave headroom.
-
----
-
-## 📈 Timeline
-
-- **Feb 4:** RTL design + debug (6 critical bugs fixed)
-- **Feb 5:** Synthesis breakthrough (bypassed OpenLane)
-- **Feb 6:** Placement + CTS + timing closure
-- **Feb 7:** Documentation + GitHub
-
-**Total:** 68 hours from concept to TNS=0
-
----
-
-## 🧰 Tech Stack
-
-| Layer | Tool | Version |
-|-------|------|---------|
-| **RTL** | Verilog-2001 | - |
-| **Simulation** | Icarus Verilog | 11.0 |
-| **Waveforms** | GTKWave | 3.3.100 |
-| **Synthesis** | Yosys + ABC | 0.9 |
-| **PnR** | OpenROAD | ad808fd |
-| **PDK** | SkyWater 130nm | sky130_fd_sc_hd |
-
----
-
-## 📁 Repository Structure
-```
-multi-clock-cdc-asic/
-├── rtl/                   # RTL source (5 modules)
-├── testbenches/           # Verification (3 testbenches)
-├── synthesis/             # Synthesized netlist
-├── pnr/                   # DEF files, SDC constraints
-├── results/               # Final reports, statistics
-└── docs/                  # Documentation
-```
-
----
-
-## ⚠️ Known Issues
-
-**Routing:** Incomplete (95% done)
-- **Status:** Global routing attempted, detailed routing blocked
-- **Cause:** I/O pin geometry compatibility issue
-- **Impact:** Cannot generate final GDSII
-- **Workaround:** Would complete with commercial tools (Innovus/ICC2)
-- **For academic purposes:** Timing closure is the critical milestone ✅
-
----
-
-## 🎯 What's Next
-
-**For tapeout:**
-- Replace behavioral SRAM with OpenRAM macro (-21K gates)
-- Complete routing with commercial PnR
-- DRC/LVS signoff
-- GDSII generation
-
-**For learning:**
-- Formal verification (JasperGold CDC checks)
-- Power analysis (gate-level simulation)
-- Corner analysis (SS/FF/TT)
-
----
-
-## 📚 Documentation
-
-- **[Architecture Deep-Dive](docs/ARCHITECTURE.md)** - Block diagrams, CDC strategy
-- **[Design Decisions](docs/DESIGN_DECISIONS.md)** - Trade-offs, why I chose what
-- **[Failure Log](docs/FAILURE_LOG.md)** - What broke and how I fixed it
-- **[Timing Analysis](docs/TIMING.md)** - Critical paths, clock tree stats
-
----
-
-## 🤝 Contributing
-
-Found a better CDC approach? Optimized the Gray code logic? PRs welcome!
-
-**Areas for improvement:**
-- Formal verification scripts
-- Power-optimized clock gating
-- Constraint-driven I/O placement
-- Automated regression testing
-
----
-
-## 📜 License
-
-MIT License - Free for learning and commercial use.
-
----
-
-## 📧 Contact
-
-**Built by:** [Your Name]
-
-**Links:** [LinkedIn](https://linkedin.com/in/yourprofile) | [Portfolio](https://yoursite.com)
-
-**Interested in ASIC design, CDC, or open-source silicon?** Let's connect!
-
----
-
-## 🌟 Acknowledgments
-
-- SkyWater PDK team (free 130nm PDK!)
-- OpenROAD developers
-- Yosys team
-- Everyone who debugged metastability before me
-
----
-
-**⭐ Star this repo if you found it useful!**
-
-**💬 Questions? Open an issue or DM me on LinkedIn.**
-# multi_clock_cdc_asic
+MIT License - Free for educational and commercial use.
